@@ -14,7 +14,8 @@ jobs:
         run: |
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $refs = '/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Xml.dll','/r:System.Core.dll'
-          $app = 'versions/0.6/MultiVerseX.cs'
+          $app = (Resolve-Path -LiteralPath 'versions\0.6\MultiVerseX.cs').Path
+          if (-not (Test-Path -LiteralPath $app -PathType Leaf)) { throw "Source missing: $app" }
           & $csc /nologo /target:winexe /out:MultiVerseX.exe @refs $app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @'
