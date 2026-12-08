@@ -97,11 +97,13 @@ jobs:
           $log = Join-Path $PWD 'sharpemu-stdout.txt'
           $err = Join-Path $PWD 'sharpemu-stderr.txt'
           $quotedBoot = '"' + $boot.FullName + '"'
-          $proc = Start-Process -FilePath $ps5.FullName -WorkingDirectory $ps5.DirectoryName -ArgumentList @($quotedBoot,'--log-to-file') -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+          $proc = Start-Process -FilePath $ps5.FullName -WorkingDirectory $ps5.DirectoryName -ArgumentList @($quotedBoot,'--log-file') -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
           if ($proc.WaitForExit(20000)) {
             Write-Output "SharpEmu quit with exit code $($proc.ExitCode). Gameplay unverified."
           } else {
             Write-Output 'SharpEmu stayed active for 20 seconds. Gameplay unverified.'
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
           }
-          Get-Content $log,$err -Tail 30
+          Start-Sleep -Seconds 3
+          Get-Content $log,$err -Tail 65
+          Get-ChildItem -LiteralPath $ps5.DirectoryName -Recurse -File -Filter '*.log' | Select-Object -First 5 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 45 }
