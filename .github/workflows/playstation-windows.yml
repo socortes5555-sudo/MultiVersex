@@ -108,6 +108,7 @@ jobs:
           Get-Content $log,$err -Tail 65
           Get-ChildItem -LiteralPath $ps5.DirectoryName -Recurse -File -Filter '*.log' | Select-Object -First 5 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 45 }
       - name: Try the publisher's PS4 Quake II demo
+        timeout-minutes: 2
         if: always()
         shell: powershell
         run: |
@@ -117,12 +118,15 @@ jobs:
           $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/ps4-homebrew-dev/yquake2/releases/tags/v8.70-r1' -UserAgent 'MultiVerseX/0.6' -TimeoutSec 45
           $asset = @($release.assets | Where-Object { $_.name -like '*.pkg' -and $_.browser_download_url -like 'https://github.com/ps4-homebrew-dev/yquake2/releases/download/v8.70-r1/*' })
           if ($asset.Count -ne 1 -or $asset[0].digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Could not verify the publisher package.' }
-          Invoke-WebRequest -UseBasicParsing -Uri $asset[0].browser_download_url -OutFile QuakeDemo.pkg -TimeoutSec 90
+          Invoke-WebRequest -UseBasicParsing -Uri $asset[0].browser_download_url -OutFile QuakeDemo.pkg -TimeoutSec 35
           if ((Get-FileHash QuakeDemo.pkg).Hash -ine $asset[0].digest.Substring(7)) { throw 'Quake II publisher checksum did not match.' }
           $dest = New-Item -ItemType Directory -Path QuakeDemo
           $pkg = (Resolve-Path QuakeDemo.pkg).Path
           $argsQuoted = @('--install-pkg',('"' + $pkg + '"'),('"' + $dest.FullName + '"'))
-          $install = Start-Process -FilePath $ps5.FullName -WorkingDirectory $ps5.DirectoryName -ArgumentList $argsQuoted -PassThru -Wait
+          Write-Output 'Publisher archive verified. Extracting the PS4 demo...'
+          $install = Start-Process -FilePath $ps5.FullName -WorkingDirectory $ps5.DirectoryName -ArgumentList $argsQuoted -PassThru -RedirectStandardOutput pkg-stdout.txt -RedirectStandardError pkg-stderr.txt
+          if (!$install.WaitForExit(18000)) { Stop-Process -Id $install.Id -Force -ErrorAction SilentlyContinue }
+          Get-Content pkg-stdout.txt,pkg-stderr.txt -Tail 30
           $boot = Get-ChildItem -LiteralPath $dest.FullName -Recurse -File -Filter 'eboot.bin' | Select-Object -First 1
           if (!$boot) { throw "The PS4 demo was not extracted (exit $($install.ExitCode))." }
           $quotedBoot = '"' + $boot.FullName + '"'
