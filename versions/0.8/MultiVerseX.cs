@@ -184,7 +184,7 @@ public class MainForm : Form {
         }
         foreach(var entry in Ps5Highlights.Entries){
             var item=entry;
-            if((ps5Genre!="Todos"&&ps5Genre!=item.Genre)||!Matches(item.Name+" "+item.Genre))continue;
+            if((ps5Genre!="Todos"&&ps5Genre!=item.Genre)||!Matches(item.Name+" "+item.Genre+" "+item.SearchAliases))continue;
             Tile(item.Name,"PS5 • "+item.Genre,"Página da PlayStation",delegate{OpenUrl(item.Url);},"Ver jogo");
         }
         if(grid.Controls.Count==0)
@@ -602,9 +602,9 @@ static class Ps5Highlights {
     public const string MenuName="Destaques de PS5";
 
     public sealed class Entry {
-        public readonly string Name,Genre,Url;
-        public Entry(string name,string genre,string url){
-            Name=name;Genre=genre;Url=url;
+        public readonly string Name,Genre,Url,SearchAliases;
+        public Entry(string name,string genre,string url,string searchAliases=""){
+            Name=name;Genre=genre;Url=url;SearchAliases=searchAliases;
         }
     }
 
@@ -620,10 +620,15 @@ static class Ps5Highlights {
         new Entry("Tekken 8","Luta",PlayStation+"tekken-8/"),
         new Entry("Street Fighter 6","Luta",PlayStation+"street-fighter-6/"),
         new Entry("Mortal Kombat 1","Luta",PlayStation+"mortal-kombat-1/"),
+        new Entry("EA Sports UFC 6","Luta",PlayStation+"ea-sports-ufc/"),
+        new Entry("WWE 2K26","Luta",PlayStation+"wwe-2k/"),
         new Entry("Gran Turismo 7","Simulação",PlayStation+"gran-turismo-7/"),
         new Entry("Microsoft Flight Simulator 2024","Simulação",PlayStation+"microsoft-flight-simulator-2024/"),
         new Entry("Farming Simulator 25","Simulação",PlayStation+"farming-simulator-25/"),
+        new Entry("F1 25: Pacote da Temporada 2026","Simulação","https://store.playstation.com/pt-br/product/UP0006-PPSA24662_00-SEASONEDITIONN26"),
+        new Entry("NBA 2K27","Simulação",PlayStation+"nba-2k/"),
         new Entry("EA Sports FC 27","Futebol",PlayStation+"ea-sports-fc/"),
+        new Entry("EA Sports FC 26","Futebol","https://store.playstation.com/pt-br/concept/10011898/","FIFA 26"),
         new Entry("eFootball","Futebol",PlayStation+"efootball/"),
         new Entry("UFL","Futebol","https://store.playstation.com/pt-br/concept/10004289")
     };
