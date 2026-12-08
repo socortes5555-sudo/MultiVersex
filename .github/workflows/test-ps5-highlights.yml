@@ -50,21 +50,28 @@ jobs:
           $grid = $form.GetType().GetField('grid',$flags).GetValue($form)
           $search = $form.GetType().GetField('search',$flags).GetValue($form)
           $genre = $form.GetType().GetField('ps5Genre',$flags)
+          $free = $form.GetType().GetField('ps5FreeOnly',$flags)
           $render = $form.GetType().GetMethod('Render',$flags)
-          $name = $assembly.GetType('Ps5Highlights').GetField('MenuName').GetRawConstantValue()
-          $menu.SelectedItem = $name
-          if ($grid.Controls.Count -ne 21) { throw "Expected 21 PS5 highlights, got $($grid.Controls.Count)" }
-          $categories = @{ 'Luta' = 5; 'Futebol' = 4; 'Simulação' = 5 }
-          foreach ($category in $categories.Keys) {
+          $catalog = $assembly.GetType('Ps5Highlights')
+          $menu.SelectedItem = $catalog.GetField('MenuName').GetRawConstantValue()
+          if ($grid.Controls.Count -ne 7) { throw "Expected 7 default free entries, got $($grid.Controls.Count)" }
+          $entries = $catalog.GetField('Entries').GetValue($null)
+          $catField = $entries[0].GetType().GetField('Genre')
+          $simulation = $entries | ForEach-Object { $catField.GetValue($_) } | Where-Object { $_.StartsWith('Simula') } | Select-Object -First 1
+          foreach ($category in @('Luta','Futebol',$simulation)) {
             $genre.SetValue($form,$category)
             $render.Invoke($form,@()) | Out-Null
-            if ($grid.Controls.Count -ne $categories[$category]) { throw "Incorrect filter $category" }
+            if ($grid.Controls.Count -ne 2) { throw "Incorrect free filter $category" }
           }
+          $free.SetValue($form,$false)
+          $genre.SetValue($form,'Todos')
+          $render.Invoke($form,@()) | Out-Null
+          if ($grid.Controls.Count -ne 26) { throw "Expected 26 total entries, got $($grid.Controls.Count)" }
           $genre.SetValue($form,'Futebol')
           $search.Text='FIFA 26'
           if ($grid.Controls.Count -ne 1 -or $grid.Controls[0].Controls[0].Text -ne 'EA Sports FC 26') { throw 'FC 26 was not found through its FIFA 26 alias' }
           $search.Text='FC 27'
           if ($grid.Controls.Count -ne 1 -or $grid.Controls[0].Controls[0].Text -ne 'EA Sports FC 27') { throw 'FC 27 was not found' }
           $form.Dispose()
-          Write-Host 'PASS: 21 cards, the three requested filters and both football searches.'
+          Write-Host 'PASS: Seven free downloads, 26 total cards, category filters and searches for both FC editions.'
 
