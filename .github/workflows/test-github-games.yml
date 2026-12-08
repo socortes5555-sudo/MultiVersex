@@ -1,0 +1,69 @@
+name: Test PlayStation GitHub catalog and Windows update
+on:
+  push:
+    branches: [test-github-games-07]
+    paths: ['.github/workflows/test-github-games.yml']
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - shell: powershell
+        run: |
+          $root = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'MultiVerseX')
+          $app = Join-Path $root.FullName 'MultiVerseX.exe'
+          $library = Join-Path $root.FullName 'library.xml'
+          '<LibraryData><Games><Game><Name>My existing game</Name><Platform>PC</Platform><Path>C:\games\game.exe</Path></Game></Games><Emulators /></LibraryData>' | Set-Content $library
+          $originalLibrary = (Get-FileHash $library).Hash
+          $fixture = Join-Path $root.FullName 'v06-test.cs'
+          $raw = Get-Content -Raw -Encoding UTF8 -LiteralPath 'versions\0.6\MultiVerseX.cs'
+          $oldEntry = 'static void Main(string[] args){'
+          if (!$raw.Contains($oldEntry)) { throw '0.6 entry point missing' }
+          $raw.Replace('/MultiVersex/main/','/MultiVersex/test-github-games-07/').Replace($oldEntry,($oldEntry+'if(args.Length==1&&args[0]=="--integration-test"){var update=UpdateService.Check();if(update==null||update[0]!="0.7")throw new Exception("Missing update");UpdateService.Prepare(update);return;}')) | Set-Content -Encoding UTF8 $fixture
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe "/out:$app" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll $fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $oldHash = (Get-FileHash $app).Hash
+          $old = Start-Process -FilePath $app -ArgumentList '--integration-test' -PassThru
+          if (!$old.WaitForExit(45000)) { throw '0.6 did not finish the download and compilation' }
+          $deadline = [DateTime]::UtcNow.AddSeconds(25)
+          do {
+            Start-Sleep -Milliseconds 250
+            $changed = (Get-FileHash $app).Hash -ne $oldHash
+          } until ($changed -or [DateTime]::UtcNow -gt $deadline)
+          if (!$changed) { throw 'The installed executable was not replaced' }
+          $v = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($app)).GetType('UpdateService').GetField('CurrentVersion').GetRawConstantValue()
+          if ($v -ne '0.7') { throw "Unexpected installed version $v" }
+          if ((Get-FileHash $library).Hash -ne $originalLibrary) { throw 'The existing library was modified' }
+          $stage = Get-ChildItem -LiteralPath $root.FullName -Directory -Filter 'update-*' | Select-Object -First 1
+          if ((Get-FileHash (Join-Path $stage.FullName 'MultiVerseX.backup.exe')).Hash -ne $oldHash) { throw 'Rollback copy did not match the original executable' }
+          if (!(Get-Process -Name 'MultiVerseX' -ErrorAction SilentlyContinue)) { throw 'Updated application did not restart' }
+          Write-Host 'PASS: 0.6 found 0.7, checked SHA-256, compiled, replaced the executable, restarted and preserved the existing library.'
+          Get-Process -Name 'MultiVerseX' -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+          $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($app))
+          $type = $assembly.GetType('GitHubGames')
+          $entries = $type.GetField('Entries').GetValue($null)
+          $ps5 = @($entries | Where-Object { $_.GetType().GetField('Platform').GetValue($_) -eq 'PS5' })
+          $ps4 = @($entries | Where-Object { $_.GetType().GetField('Platform').GetValue($_) -eq 'PS4' })
+          if ($ps5.Count -ne 15 -or $ps4.Count -ne 13) { throw 'Catalog count differs from the checked sources.' }
+          foreach ($entry in $entries) {
+            $url = $entry.GetType().GetProperty('ReleasePage').GetValue($entry, $null)
+            if ($url -notmatch '^https://github\.com/[\w.-]+/[\w.-]+/releases$') { throw "Unexpected publisher link $url" }
+          }
+          $form = $assembly.CreateInstance('MainForm')
+          $flags = [Reflection.BindingFlags]'Instance,NonPublic'
+          $open = $form.GetType().GetMethod('OpenGitHubGames',$flags)
+          $grid = $form.GetType().GetField('grid',$flags).GetValue($form)
+          $open.Invoke($form,@('PS5'))
+          if ($grid.Controls.Count -ne 15) { throw 'PS5 filter did not render 15 cards' }
+          $open.Invoke($form,@('PS4'))
+          if ($grid.Controls.Count -ne 13) { throw 'PS4 filter did not render 13 cards' }
+          $form.Dispose()
+          $path = $type.GetMethod('InstallDoomDemo').Invoke($null,@())
+          if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'The verified demo was not extracted.' }
+          if ($type.GetMethod('InstallDoomDemo').Invoke($null,@()) -ne $path) { throw 'Retry did not reuse the extracted demo.' }
+          Write-Host 'PASS: 15 PS5 entries, 13 PS4 entries, both screen filters, official DOOM archive integrity, extraction and retry.'
+
