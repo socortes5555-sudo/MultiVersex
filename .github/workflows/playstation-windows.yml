@@ -1,0 +1,78 @@
+name: Validate PlayStation setup on Windows
+on:
+  push:
+    branches: [ps4-ps5-windows-validation]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - shell: powershell
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $refs = '/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Xml.dll','/r:System.Core.dll'
+          $app = 'versions/0.6/MultiVerseX.cs'
+          & $csc /nologo /target:winexe /out:MultiVerseX.exe @refs $app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @'
+          using System;
+          using System.IO;
+          using System.Linq;
+          using System.Xml.Serialization;
+          
+          static class PlayStationSmoke {
+              static void Check(bool result,string detail) {
+                  if(!result)throw new Exception(detail);
+              }
+          
+              public static void Main() {
+                  string root=Path.Combine(Path.GetTempPath(),"MultiVerse smoke "+Guid.NewGuid().ToString("N"));
+                  try {
+                      string title=Path.Combine(root,"colecao","Meu jogo");
+                      Directory.CreateDirectory(title);
+                      string boot=Path.Combine(title,"EBOOT.BIN");
+                      string elf=Path.Combine(root,"homebrew.elf");
+                      File.WriteAllText(boot,"test fixture");
+                      File.WriteAllText(elf,"test fixture");
+                      File.WriteAllText(Path.Combine(title,"aux.elf"),"test fixture");
+                      File.WriteAllText(Path.Combine(title,"audio.bin"),"test fixture");
+          
+                      Check(PlayStationGames.FindFiles("PlayStation 4",root).OrderBy(x=>x).SequenceEqual(new[]{boot,elf}.OrderBy(x=>x)),"PS4 discovery");
+                      Check(PlayStationGames.FindFiles("PlayStation 5",root).SequenceEqual(new[]{boot}),"PS5 discovery");
+                      Check(PlayStationGames.GameName("PlayStation 4",boot)=="Meu jogo","PS4 title label");
+                      Check(!PlayStationGames.IsGame("PlayStation 5",elf),"PS5 ELF rejected");
+                      Check(!PlayStationGames.IsGame("PlayStation 4",Path.Combine(title,"audio.bin")),"Unrelated BIN rejected");
+                      Check(PlayStationGames.IsEmulator("PlayStation 4",Path.Combine(root,"shadPS4.exe")),"PS4 emulator picker");
+                      Check(!PlayStationGames.IsEmulator("PlayStation 4",Path.Combine(root,"shadPS4QtLauncher.exe")),"PS4 launcher rejected");
+                      Check(PlayStationGames.IsEmulator("PlayStation 5",Path.Combine(root,"SharpEmu.exe")),"PS5 emulator picker");
+                      foreach(string platform in new[]{"PlayStation 4","PlayStation 5"}) {
+                          var emulator=new PlatformInfo(platform,"","","{file}","",true);
+                          Check(MainForm.GameArguments(emulator,boot)=="\""+boot+"\"","Quoted "+platform+" game path");
+                      }
+                      const string oldXml="<LibraryData><Games><Game><Name>Teste</Name><Platform>PlayStation 5</Platform><Path>Jogo\\eboot.bin</Path></Game></Games><Emulators><Config><Platform>PlayStation 5</Platform><Executable>SharpEmu.exe</Executable></Config></Emulators></LibraryData>";
+                      using(var reader=new StringReader(oldXml)){
+                          var previous=(LibraryData)new XmlSerializer(typeof(LibraryData)).Deserialize(reader);
+                          Check(previous.Games.Single().Name=="Teste"&&previous.Emulators.Single().Executable=="SharpEmu.exe","Previous library format");
+                      }
+                      if(Environment.GetEnvironmentVariable("MVX_CHECK_DOWNLOADS")=="1"){
+                          foreach(string platform in new[]{"PlayStation 4","PlayStation 5"}){
+                              PlayStationGames.Install(platform);
+                              Check(File.Exists(PlayStationGames.InstalledEmulator(platform)),"Installed "+platform);
+                              PlayStationGames.Install(platform);
+                          }
+                          Console.WriteLine("PASS: Official Windows emulator downloads, digests, extraction, executable discovery and retry.");
+                      }
+                      Console.WriteLine("PASS: PS4/PS5 game discovery, imported names, executable selection, launch arguments, prior library.");
+                  }
+                  finally {Directory.Delete(root,true);}
+              }
+          }
+          '@ | Set-Content -Encoding UTF8 PlayStationSmoke.cs
+          & $csc /nologo /main:PlayStationSmoke /out:PlayStationSmoke.exe @refs $app PlayStationSmoke.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:MVX_CHECK_DOWNLOADS = '1'
+          .\PlayStationSmoke.exe
+          exit $LASTEXITCODE
