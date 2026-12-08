@@ -175,17 +175,21 @@ public class MainForm : Form {
         if(games.Count==0)grid.Controls.Add(new Label{Text="Nenhum jogo adicionado. A MultiVerse X não distribui jogos comerciais nem firmware.",ForeColor=Muted,AutoSize=true,MaximumSize=new Size(680,0),Margin=new Padding(14)});
     }
     string ps5Genre="Todos";
+    bool ps5FreeOnly=true;
 
     void RenderPs5Highlights(){
-        info.Text="PS5 • "+ps5Genre+" • Páginas oficiais dos jogos";
-        foreach(var genre in new[]{"Todos","Luta","Simulação","Futebol","Ação e aventura","RPG","Plataforma"}){
+        info.Text="PS5 • "+ps5Genre+(ps5FreeOnly?" • Downloads gratuitos":" • Todas as edições");
+        Action(ps5FreeOnly?"Ver pagos também":"Só gratuitos",delegate{ps5FreeOnly=!ps5FreeOnly;Render();});
+        foreach(var genre in new[]{"Todos","Luta","Simulação","Futebol","Corrida","Ação e aventura","RPG","Plataforma"}){
             string selected=genre;
             Action(selected,delegate{ps5Genre=selected;Render();});
         }
         foreach(var entry in Ps5Highlights.Entries){
             var item=entry;
-            if((ps5Genre!="Todos"&&ps5Genre!=item.Genre)||!Matches(item.Name+" "+item.Genre+" "+item.SearchAliases))continue;
-            Tile(item.Name,"PS5 • "+item.Genre,"Página da PlayStation",delegate{OpenUrl(item.Url);},"Ver jogo");
+            if((ps5FreeOnly&&!item.IsFree)||(ps5Genre!="Todos"&&ps5Genre!=item.Genre)||
+               !Matches(item.Name+" "+item.Genre+" "+item.SearchAliases))continue;
+            Tile(item.Name,"PS5 • "+item.Genre,item.IsFree?item.Access:"Edição paga",
+                delegate{OpenUrl(item.Url);},item.IsFree?"Baixar grátis":"Ver edição");
         }
         if(grid.Controls.Count==0)
             grid.Controls.Add(new Label{Text="Nenhum jogo nesta busca.",ForeColor=Muted,AutoSize=true,Margin=new Padding(14)});
@@ -602,9 +606,10 @@ static class Ps5Highlights {
     public const string MenuName="Destaques de PS5";
 
     public sealed class Entry {
-        public readonly string Name,Genre,Url,SearchAliases;
-        public Entry(string name,string genre,string url,string searchAliases=""){
-            Name=name;Genre=genre;Url=url;SearchAliases=searchAliases;
+        public readonly string Name,Genre,Url,SearchAliases,Access;
+        public bool IsFree{get{return !string.IsNullOrEmpty(Access);}}
+        public Entry(string name,string genre,string url,string searchAliases="",string access=""){
+            Name=name;Genre=genre;Url=url;SearchAliases=searchAliases;Access=access;
         }
     }
 
@@ -629,7 +634,12 @@ static class Ps5Highlights {
         new Entry("NBA 2K27","Simulação",PlayStation+"nba-2k/"),
         new Entry("EA Sports FC 27","Futebol",PlayStation+"ea-sports-fc/"),
         new Entry("EA Sports FC 26","Futebol","https://store.playstation.com/pt-br/concept/10011898/","FIFA 26"),
-        new Entry("eFootball","Futebol",PlayStation+"efootball/"),
-        new Entry("UFL","Futebol","https://store.playstation.com/pt-br/concept/10004289")
+        new Entry("eFootball","Futebol",PlayStation+"efootball/",access:"Gratuito para baixar"),
+        new Entry("UFL","Futebol","https://store.playstation.com/pt-br/product/EP7449-PPSA21422_00-0178621419327299",access:"Gratuito para baixar"),
+        new Entry("2XKO","Luta","https://store.playstation.com/pt-br/concept/10005841/",access:"Gratuito para baixar"),
+        new Entry("Granblue Fantasy Versus: Rising","Luta","https://store.playstation.com/pt-br/product/UP5460-PPSA16602_00-GBVSRFREE0000001",access:"Edição grátis limitada"),
+        new Entry("My First Gran Turismo","Simulação",PlayStation+"gran-turismo-7/my-first-gran-turismo/",access:"Experiência gratuita"),
+        new Entry("Trackmania","Simulação","https://store.playstation.com/pt-br/product/UP0001-PPSA02194_00-GAME000000000000",access:"Acesso inicial grátis"),
+        new Entry("Asphalt Legends","Corrida",PlayStation+"asphalt-legends/",access:"Corrida arcade gratuita")
     };
 }
