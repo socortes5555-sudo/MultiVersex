@@ -1,0 +1,76 @@
+name: Test paid PS5 highlights and Windows upgrade
+on:
+  push:
+    branches: [test-paid-ps5-09]
+    paths: ['.github/workflows/test-paid-ps5.yml']
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - shell: powershell
+        run: |
+          $root = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'MultiVerseX')
+          $app = Join-Path $root.FullName 'MultiVerseX.exe'
+          $library = Join-Path $root.FullName 'library.xml'
+          '<LibraryData><Games><Game><Name>My existing game</Name><Platform>PC</Platform><Path>C:\games\game.exe</Path></Game></Games><Emulators /></LibraryData>' | Set-Content $library
+          $originalLibrary = (Get-FileHash $library).Hash
+          $fixture = Join-Path $root.FullName 'v08-test.cs'
+          $raw = Get-Content -Raw -Encoding UTF8 -LiteralPath 'versions\0.8\MultiVerseX.cs'
+          $oldEntry = 'static void Main(string[] args){'
+          if (!$raw.Contains($oldEntry)) { throw '0.8 entry point missing' }
+          $raw.Replace('/MultiVersex/main/','/MultiVersex/test-paid-ps5-09/').Replace($oldEntry,($oldEntry+'if(args.Length==1&&args[0]=="--integration-test"){var update=UpdateService.Check();if(update==null||update[0]!="0.9")throw new Exception("Missing update");UpdateService.Prepare(update);return;}')) | Set-Content -Encoding UTF8 $fixture
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe "/out:$app" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll $fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $oldHash = (Get-FileHash $app).Hash
+          $old = Start-Process -FilePath $app -ArgumentList '--integration-test' -PassThru
+          if (!$old.WaitForExit(45000)) { throw '0.8 did not finish the download and compilation' }
+          $deadline = [DateTime]::UtcNow.AddSeconds(25)
+          do {
+            Start-Sleep -Milliseconds 250
+            $changed = (Get-FileHash $app).Hash -ne $oldHash
+          } until ($changed -or [DateTime]::UtcNow -gt $deadline)
+          if (!$changed) { throw 'The installed executable was not replaced' }
+          $v = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($app)).GetType('UpdateService').GetField('CurrentVersion').GetRawConstantValue()
+          if ($v -ne '0.9') { throw "Unexpected installed version $v" }
+          if ((Get-FileHash $library).Hash -ne $originalLibrary) { throw 'The existing library was modified' }
+          $stage = Get-ChildItem -LiteralPath $root.FullName -Directory -Filter 'update-*' | Select-Object -First 1
+          if ((Get-FileHash (Join-Path $stage.FullName 'MultiVerseX.backup.exe')).Hash -ne $oldHash) { throw 'Rollback copy did not match the original executable' }
+          if (!(Get-Process -Name 'MultiVerseX' -ErrorAction SilentlyContinue)) { throw 'Updated application did not restart' }
+          Write-Host 'PASS: 0.8 found 0.9, checked SHA-256, compiled, replaced the executable, restarted and preserved the existing library.'
+          Get-Process -Name 'MultiVerseX' -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+          $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($app))
+          $form = $assembly.CreateInstance('MainForm')
+          $flags = [Reflection.BindingFlags]'Instance,NonPublic'
+          $menu = $form.GetType().GetField('menu',$flags).GetValue($form)
+          $grid = $form.GetType().GetField('grid',$flags).GetValue($form)
+          $search = $form.GetType().GetField('search',$flags).GetValue($form)
+          $genre = $form.GetType().GetField('ps5Genre',$flags)
+          $free = $form.GetType().GetField('ps5FreeOnly',$flags)
+          $render = $form.GetType().GetMethod('Render',$flags)
+          $catalog = $assembly.GetType('Ps5Highlights')
+          $menu.SelectedItem = $catalog.GetField('MenuName').GetRawConstantValue()
+          if ($grid.Controls.Count -ne 24 -or $free.GetValue($form)) { throw "Expected 24 paid titles by default, got $($grid.Controls.Count)" }
+          foreach ($card in $grid.Controls) {
+            if ($card.ContextMenuStrip.Items.Count -ne 1) { throw 'Import shortcut missing on the paid card' }
+          }
+          $search.Text='GTA 6'
+          if ($grid.Controls.Count -ne 1 -or $grid.Controls[0].Controls[0].Text -ne 'Grand Theft Auto VI') { throw 'GTA search failed' }
+          $genre.SetValue($form,'Futebol')
+          $search.Text='FIFA 26'
+          if ($grid.Controls.Count -ne 1 -or $grid.Controls[0].Controls[0].Text -ne 'EA Sports FC 26') { throw 'FC 26 alias search failed' }
+          $search.Text='FC 27'
+          if ($grid.Controls.Count -ne 1 -or $grid.Controls[0].Controls[0].Text -ne 'EA Sports FC 27') { throw 'FC 27 search failed' }
+          $search.Text=''
+          if ($grid.Controls.Count -ne 2) { throw 'Paid football filter failed' }
+          $free.SetValue($form,$true)
+          $genre.SetValue($form,'Todos')
+          $render.Invoke($form,@()) | Out-Null
+          if ($grid.Controls.Count -ne 7) { throw 'Free games tab failed' }
+          $form.Dispose()
+          Write-Host 'PASS: Paid highlights first, import on each paid tile, GTA and both FC searches, paid football and separate free games.'
+
