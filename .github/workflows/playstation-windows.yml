@@ -77,3 +77,31 @@ jobs:
           $env:MVX_CHECK_DOWNLOADS = '1'
           .\PlayStationSmoke.exe
           exit $LASTEXITCODE
+      - name: Check the shadPS4 executable and try the DOOM PS5 demo
+        shell: powershell
+        run: |
+          $base = Join-Path $env:LOCALAPPDATA 'MultiVerseX\emulators'
+          $ps4 = Get-ChildItem -LiteralPath $base -Recurse -File -Filter 'shadPS4.exe' | Select-Object -First 1
+          $ps5 = Get-ChildItem -LiteralPath $base -Recurse -File -Filter 'SharpEmu.exe' | Select-Object -First 1
+          $ps4check = Start-Process -FilePath $ps4.FullName -WorkingDirectory $ps4.DirectoryName -ArgumentList '--help' -PassThru -Wait
+          Write-Output "PS4 core --help exit=$($ps4check.ExitCode)"
+          if ($ps4check.ExitCode -ne 0) { throw 'shadPS4 --help failed.' }
+          $origin = 'https://github.com/lowbit/ps5-doom/releases/download/v1.1.1/PPSA99666.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri $origin -OutFile DOOM.zip -TimeoutSec 45
+          Invoke-WebRequest -UseBasicParsing -Uri "$origin.sha256" -OutFile DOOM.sha256 -TimeoutSec 45
+          $expect = [regex]::Match((Get-Content -Raw DOOM.sha256),'(?i)\b[0-9a-f]{64}\b').Value
+          if (!$expect -or (Get-FileHash DOOM.zip).Hash -ine $expect) { throw 'DOOM publisher checksum did not match.' }
+          Expand-Archive -LiteralPath DOOM.zip -DestinationPath DoomDemo
+          $boot = Get-ChildItem -LiteralPath DoomDemo -Recurse -File -Filter 'eboot.bin' | Select-Object -First 1
+          if (!$boot) { throw 'No eboot.bin in the DOOM publisher archive.' }
+          $log = Join-Path $PWD 'sharpemu-stdout.txt'
+          $err = Join-Path $PWD 'sharpemu-stderr.txt'
+          $quotedBoot = '"' + $boot.FullName + '"'
+          $proc = Start-Process -FilePath $ps5.FullName -WorkingDirectory $ps5.DirectoryName -ArgumentList @($quotedBoot,'--log-to-file') -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+          if ($proc.WaitForExit(20000)) {
+            Write-Output "SharpEmu quit with exit code $($proc.ExitCode). Gameplay unverified."
+          } else {
+            Write-Output 'SharpEmu stayed active for 20 seconds. Gameplay unverified.'
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          }
+          Get-Content $log,$err -Tail 30
